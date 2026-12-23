@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://apsyhnjuyxreirxopxmo.supabase.co; connect-src https://apsyhnjuyxreirxopxmo.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>N&J Personalização Criativa</title>
@@ -33,26 +33,34 @@ dialog{border:2px solid var(--v);border-radius:12px;max-width:92vw}dialog img{ma
 </style></head><body>
 <div id="app"></div><div id="msg" role="status" hidden></div>
 <dialog id="dlg"><img id="big" alt="Imagem ampliada"><div class="row"><button onclick="dlg.close()">Fechar</button></div></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script>
 const LOGO="logo.png",$=id=>document.getElementById(id);
-let S={user:null,seq:0,orders:[]},db,page="home",filtro="todos",logado=false,avisos=[],tm;
+let S={orders:[]},URLS={},page="home",filtro="todos",logado=false,avisos=[],tm;
+const SB=supabase.createClient("https://apsyhnjuyxreirxopxmo.supabase.co","sb_publishable_p9QV2j6PHfVO-qeyPMTBJw_1I1iXNFO",{auth:{storage:sessionStorage}});
+const AV={};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 function msg(t){$("msg").textContent=t;$("msg").hidden=false;clearTimeout(tm);tm=setTimeout(()=>$("msg").hidden=true,4500)}
-const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-async function load(){try{const o=indexedDB.open("nej",1);o.onupgradeneeded=()=>o.result.createObjectStore("s");db=await req(o);S=await req(db.transaction("s").objectStore("s").get("d"))||S}catch(e){db=null;msg("Este navegador não permite salvar os dados.")}}
-async function save(){try{await req(db.transaction("s","readwrite").objectStore("s").put(S,"d"))}catch(e){msg("Atenção: não foi possível salvar. Os dados se perdem ao fechar.")}}
-async function hash(t){const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("")}
-function img(file){return new Promise((ok,no)=>{const i=new Image,u=URL.createObjectURL(file);i.onload=()=>{const k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.8))};i.onerror=()=>{msg("Envie uma imagem (foto ou print).");no()};i.src=u})}
+async function carregar(){const{data,error}=await SB.from("pedidos").select("id,numero,dados").order("numero",{ascending:false});
+if(error){msg("Não foi possível carregar os pedidos. Verifique a internet.");return false}
+S.orders=data.map(r=>({...r.dados,id:r.id,prot:String(r.numero).padStart(5,"0")+r.dados.nome.replace(/[^\p{L}\p{N}]/gu,"")}));
+const paths=S.orders.flatMap(o=>[...o.imgs,o.comp]).filter(Boolean);
+if(paths.length){const r=await SB.storage.from("anexos").createSignedUrls(paths,3600);(r.data||[]).forEach(x=>URLS[x.path]=x.signedUrl)}return true}
+async function save(o){const{id,prot,...dados}=o;const{error}=await SB.from("pedidos").update({dados}).eq("id",id);if(error)msg("Não foi possível salvar. Verifique a internet e tente de novo.");return!error}
+async function img(file){const blob=await new Promise((ok,no)=>{const i=new Image,u=URL.createObjectURL(file);i.onload=()=>{const k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);c.toBlob(ok,"image/jpeg",.8)};i.onerror=()=>{msg("Envie uma imagem (foto ou print).");no()};i.src=u});
+const path=crypto.randomUUID()+".jpg";const{error}=await SB.storage.from("anexos").upload(path,blob,{contentType:"image/jpeg"});if(error){msg("Não foi possível enviar a imagem.");throw error}return path}
 const hoje=()=>new Date().toLocaleDateString("sv"),br=d=>d.split("-").reverse().join("/");
 const pendEnt=o=>o.pago&&!o.fim,atrasado=o=>pendEnt(o)&&o.ate<hoje();
 const F={todos:["Todos",()=>true],pp:["Pendente pagamento",o=>!o.pago&&!o.fim],pago:["Pago",o=>o.pago],pe:["Pendente entrega",pendEnt],ent:["Entregue",o=>o.fim=="entregue"],des:["Desistente",o=>o.fim=="desistente"]};
-function ir(p,f){page=p;if(f)filtro=f;render()}
+async function ir(p,f){page=p;if(f)filtro=f;if(p!="add")await carregar();render()}
 function render(){
-if(!logado){$("app").innerHTML=`<div id="login"><img src="${LOGO}" alt="Logo N&J"><h1>N&amp;J Personalização Criativa</h1><p>Entre para ver seus pedidos.</p><label for="u">Usuário</label><input id="u" autocomplete="username"><label for="s">Senha</label><input id="s" type="password" onkeydown="if(event.key=='Enter')entrar()"><div class="row"><button class="p" onclick="entrar()">Entrar</button></div></div>`;return}
+if(!logado){$("app").innerHTML=`<div id="login"><img src="${LOGO}" alt="Logo N&J"><h1>N&amp;J Personalização Criativa</h1><p>Entre para ver seus pedidos.</p><label for="u">E-mail</label><input id="u" type="email" autocomplete="username"><label for="s">Senha</label><input id="s" type="password" onkeydown="if(event.key=='Enter')entrar()"><div class="row"><button class="p" onclick="entrar()">Entrar</button></div></div>`;return}
 const nav=[["home","Home"],["add","Adicionar pedido"],["gest","Gestão de pedidos"],["hist","Histórico"]].map(([p,n])=>`<button class="${page==p?"on":""}" onclick="ir('${p}')">${n}</button>`).join("");
-$("app").innerHTML=`<header><img src="${LOGO}" alt=""><b>N&amp;J Personalização Criativa</b><button onclick="logado=false;page='home';render()">Sair</button></header><main><nav class="row">${nav}</nav><div id="aviso" hidden></div><div id="tela"></div></main>`;
+$("app").innerHTML=`<header><img src="${LOGO}" alt=""><b>N&amp;J Personalização Criativa</b><button onclick="sair()">Sair</button></header><main><nav class="row">${nav}</nav><div id="aviso" hidden></div><div id="tela"></div></main>`;
 ({home,add,gest,hist})[page]();mostraAvisos()}
-async function entrar(){if(Date.now()<S.bloq)return msg("Muitas tentativas. Aguarde 1 minuto.");const u=$("u").value.trim(),s=$("s").value;if(await hash(u+":"+s)!=="e0ab02c7dadfc1c3d2198d71bd17fe3e84885981803bf99e83bda09a2041ce4a"){S.falhas=(S.falhas||0)+1;if(S.falhas>=5){S.falhas=0;S.bloq=Date.now()+6e4}await save();return msg("Usuário ou senha incorretos.")}S.falhas=0;await save();logado=true;render();checar()}
+async function abrir(){const{data}=await SB.from("donos").select("user_id");if(!data||!data.length){await SB.auth.signOut();return msg("Este usuário não tem acesso.")}logado=true;await carregar();render();checar()}
+async function entrar(){const{error}=await SB.auth.signInWithPassword({email:$("u").value.trim(),password:$("s").value});if(error)return msg("E-mail ou senha incorretos, ou sem conexão.");abrir()}
+async function sair(){await SB.auth.signOut();logado=false;S.orders=[];URLS={};avisos=[];page="home";render()}
 function home(){$("tela").innerHTML=`<h1>Seus pedidos hoje</h1><div class="g stats">${["pp","pe","ent","des"].map(k=>`<button onclick="ir('gest','${k}')"><strong>${S.orders.filter(F[k][1]).length}</strong>${F[k][0]}</button>`).join("")}</div><p>${S.orders.filter(atrasado).length} pedido(s) fora do prazo.</p><div class="row"><button class="p" onclick="ir('add')">Adicionar pedido</button><button onclick="pedirNotif()">Ativar notificações do navegador</button></div>`}
 const campo=(id,n,t="text",x="")=>`<div><label for="${id}">${n}</label><input id="${id}" type="${t}" ${x}></div>`;
 function add(){$("tela").innerHTML=`<h1>Adicionar pedido</h1><div class="g">${campo("nome","Nome")}${campo("sob","Sobrenome")}${campo("cpf","CPF (se necessário)","text",'inputmode="numeric" maxlength="14"')}</div>
@@ -70,29 +78,29 @@ if(v("cpf")&&!/^(\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/.test(v("cpf")))return msg("
 if(v("ate")<v("de"))return msg("A segunda data não pode ser antes da primeira.");
 const parc=v("modo")=="Crédito parcelado";if(parc&&!(Number.isInteger(n)&&n>=2&&n<=30))return msg("As parcelas vão de 2 a 30.");
 if(pago&&!$("comp").files[0])return msg("Anexe o comprovante de pagamento.");
-$("salvar").disabled=true;try{const imgs=await Promise.all([...$("imgs").files].map(img)),comp=pago?await img($("comp").files[0]):null;
-const prot=String(S.seq).padStart(5,"0")+(v("nome")+v("sob")).replace(/[^\p{L}\p{N}]/gu,"");S.seq++;
-S.orders.unshift({prot,nome:v("nome")+" "+v("sob"),cpf:v("cpf"),desc:v("desc"),imgs,pago,comp,modo:parc?`Crédito em ${n}x`:v("modo"),de:v("de"),ate:v("ate"),fim:"",nota:"",mud:Date.now(),avisado:0});
-await save();filtro="todos";ir("gest");msg("Pedido salvo. Protocolo "+prot);checar()}catch(e){$("salvar").disabled=false}}
+$("salvar").disabled=true;const v2nome=(v("nome")+v("sob")).replace(/[^\p{L}\p{N}]/gu,"");try{const imgs=await Promise.all([...$("imgs").files].map(img)),comp=pago?await img($("comp").files[0]):null;
+const{data,error}=await SB.from("pedidos").insert({dados:{nome:v("nome")+" "+v("sob"),cpf:v("cpf"),desc:v("desc"),imgs,pago,comp,modo:parc?`Crédito em ${n}x`:v("modo"),de:v("de"),ate:v("ate"),fim:"",nota:"",mud:Date.now()}}).select("numero").single();
+if(error)throw error;filtro="todos";await ir("gest");msg("Pedido salvo. Protocolo "+String(data.numero).padStart(5,"0")+(v2nome));checar()}catch(e){msg("Não foi possível salvar o pedido.");if($("salvar"))$("salvar").disabled=false}}
 function hist(){$("tela").innerHTML=`<h1>Histórico de pedidos</h1>`+(S.orders.map(o=>card(o,true)).join("")||"<p>Nenhum pedido registrado.</p>")}
 function excluir(p,b){if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Confirmar exclusão";return}const o=achar(p);o.fim="cancelado";mudar(o,"Pedido excluído da lista. Ele continua no histórico.")}
 function gest(){const l=S.orders.filter(o=>o.fim!="cancelado"&&F[filtro][1](o));$("tela").innerHTML=`<h1>Gestão de pedidos</h1><div class="row">${Object.entries(F).map(([k,[n]])=>`<button class="${filtro==k?"on":""}" onclick="ir('gest','${k}')">${n}</button>`).join("")}</div>`+(l.map(o=>card(o)).join("")||"<p>Nenhum pedido neste filtro.</p>")}
-function card(o,h){const p=o.prot,th=a=>a.map(s=>`<img src="${s}" alt="Anexo" onclick="big.src=this.src;dlg.showModal()">`).join("");
+function card(o,h){const p=o.prot,th=a=>a.map(s=>`<img src="${esc(URLS[s])}" alt="Anexo" onclick="big.src=this.src;dlg.showModal()">`).join("");
 return`<article class="card"><h3>${esc(o.nome)}</h3><p>Protocolo <b>${esc(p)}</b>${o.cpf?"<br>CPF "+esc(o.cpf):""}<br>${esc(o.desc)}<br>${o.modo}. Entrega entre ${br(o.de)} e ${br(o.ate)}.${o.nota?"<br>Atualização: "+esc(o.nota):""}</p>
 <span class="tag">${o.pago?"Pago":"Pagamento pendente"}</span> <span class="tag ${atrasado(o)?"late":""}">${o.fim=="entregue"?"Entregue":o.fim=="cancelado"?"Cancelado":o.fim?"Desistente":atrasado(o)?"Fora do prazo":pendEnt(o)?"Pendente entrega":"Aguardando pagamento"}</span>
 <div class="row thumbs">${th(o.imgs)}${o.comp?th([o.comp]):""}</div>
 ${o.fim||h?"":`<div class="row">${o.pago?"":`<label class="file" style="margin:0">Pagamento realizado (anexar comprovante)<input type="file" accept="image/*" hidden onchange="pagar('${esc(p)}',this.files[0])"></label>`}<button class="p" onclick="entregar('${esc(p)}')">Marcar como entregue</button><button onclick="desistir('${esc(p)}',this)">Desistente</button></div>
 <div class="row"><input aria-label="Atualização do pedido" placeholder="Escreva uma atualização" style="flex:1;min-width:160px;width:auto"><button onclick="anotar('${esc(p)}',this.previousElementSibling.value)">Salvar atualização</button></div>`}${h?"":`<div class="row"><button onclick="excluir('${esc(p)}',this)">Excluir pedido</button></div>`}</article>`}
 const achar=p=>S.orders.find(o=>esc(o.prot)==esc(p));
-async function mudar(o,t){o.mud=Date.now();await save();render();msg(t)}
+async function mudar(o,t){o.mud=Date.now();const ok=await save(o);await carregar();render();if(ok)msg(t)}
 async function pagar(p,f){if(!f)return;try{const o=achar(p);o.comp=await img(f);o.pago=true;o.nota="Pagamento realizado";mudar(o,"Pagamento registrado. Pedido em pendente entrega.");checar()}catch(e){}}
 function entregar(p){const o=achar(p);if(!o.pago)return msg("Não é possível entregar: o pagamento está pendente.");o.fim="entregue";o.nota="Pedido entregue";mudar(o,"Pedido entregue.")}
 function desistir(p,b){if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Confirmar desistência";return}const o=achar(p);o.fim="desistente";mudar(o,"Marcado como desistente.")}
 function anotar(p,t){if(!t.trim())return msg("Escreva a atualização antes de salvar.");const o=achar(p);o.nota=t.trim();mudar(o,"Atualização salva.")}
 async function pedirNotif(){try{const r=await Notification.requestPermission();msg(r=="granted"?"Notificações ativadas.":"Os avisos aparecerão só dentro do site.")}catch(e){msg("Os avisos aparecerão só dentro do site.")}}
 function mostraAvisos(){const a=$("aviso");if(!a)return;a.hidden=!avisos.length;a.innerHTML=`<b>Pedidos fora do prazo</b><br>${avisos.map(esc).join("<br>")}<div class="row"><button onclick="avisos=[];mostraAvisos()">Dispensar</button></div>`}
-async function checar(){if(!logado)return;const t=Date.now(),d=S.orders.filter(o=>atrasado(o)&&t-o.avisado>=72e5);if(!d.length)return;
-avisos=d.map(o=>`${o.prot}: ${o.avisado&&o.mud>o.avisado?"teve atualização ("+o.nota+")":"continua pendente"}`);d.forEach(o=>o.avisado=t);mostraAvisos();
-try{if(Notification.permission=="granted")new Notification("Pedidos fora do prazo",{body:avisos.join("\n")})}catch(e){}await save()}
-setInterval(checar,60000);load().then(render);
+async function checar(){if(!logado)return;const t=Date.now(),d=S.orders.filter(o=>atrasado(o)&&t-(AV[o.id]||0)>=72e5);if(!d.length)return;
+avisos=d.map(o=>`${o.prot}: ${AV[o.id]&&o.mud>AV[o.id]?"teve atualização ("+o.nota+")":"continua pendente"}`);d.forEach(o=>AV[o.id]=t);mostraAvisos();
+try{if(Notification.permission=="granted")new Notification("Pedidos fora do prazo",{body:avisos.join("\n")})}catch(e){}}
+setInterval(async()=>{if(logado){await carregar();checar()}},60000);
+render();SB.auth.getSession().then(r=>{if(r.data.session)abrir()});
 </script></body></html>
