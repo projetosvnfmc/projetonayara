@@ -47,9 +47,9 @@ const F={todos:["Todos",()=>true],pp:["Pendente pagamento",o=>!o.pago&&!o.fim],p
 function ir(p,f){page=p;if(f)filtro=f;render()}
 function render(){
 if(!logado){$("app").innerHTML=`<div id="login"><img src="${LOGO}" alt="Logo N&J"><h1>N&amp;J Personalização Criativa</h1><p>Entre para ver seus pedidos.</p><label for="u">Usuário</label><input id="u" autocomplete="username"><label for="s">Senha</label><input id="s" type="password" onkeydown="if(event.key=='Enter')entrar()"><div class="row"><button class="p" onclick="entrar()">Entrar</button></div></div>`;return}
-const nav=[["home","Home"],["add","Adicionar pedido"],["gest","Gestão de pedidos"]].map(([p,n])=>`<button class="${page==p?"on":""}" onclick="ir('${p}')">${n}</button>`).join("");
+const nav=[["home","Home"],["add","Adicionar pedido"],["gest","Gestão de pedidos"],["hist","Histórico"]].map(([p,n])=>`<button class="${page==p?"on":""}" onclick="ir('${p}')">${n}</button>`).join("");
 $("app").innerHTML=`<header><img src="${LOGO}" alt=""><b>N&amp;J Personalização Criativa</b><button onclick="logado=false;page='home';render()">Sair</button></header><main><nav class="row">${nav}</nav><div id="aviso" hidden></div><div id="tela"></div></main>`;
-({home,add,gest})[page]();mostraAvisos()}
+({home,add,gest,hist})[page]();mostraAvisos()}
 async function entrar(){const u=$("u").value.trim(),s=$("s").value;if(await hash(u+":"+s)!=="e0ab02c7dadfc1c3d2198d71bd17fe3e84885981803bf99e83bda09a2041ce4a")return msg("Usuário ou senha incorretos.");logado=true;render();checar()}
 function home(){$("tela").innerHTML=`<h1>Seus pedidos hoje</h1><div class="g stats">${["pp","pe","ent","des"].map(k=>`<button onclick="ir('gest','${k}')"><strong>${S.orders.filter(F[k][1]).length}</strong>${F[k][0]}</button>`).join("")}</div><p>${S.orders.filter(atrasado).length} pedido(s) fora do prazo.</p><div class="row"><button class="p" onclick="ir('add')">Adicionar pedido</button><button onclick="pedirNotif()">Ativar notificações do navegador</button></div>`}
 const campo=(id,n,t="text",x="")=>`<div><label for="${id}">${n}</label><input id="${id}" type="${t}" ${x}></div>`;
@@ -61,7 +61,7 @@ ${campo("imgs","Imagens (se necessário)","file",'accept="image/*" multiple')}
 <div id="pbox" hidden>${campo("parc","Parcelas (2 a 30)","number",'min="2" max="30" value="2"')}</div></div>
 <div id="cbox" hidden>${campo("comp","Comprovante de pagamento (foto ou print)","file",'accept="image/*"')}</div>
 <div class="g">${campo("de","Entrega prevista entre","date")}${campo("ate","e","date")}</div>
-<div class="row"><button class="p" id="salvar" onclick="criar()">Concluir pedido</button></div>`}
+<div class="row"><button class="p" id="salvar" onclick="criar()">Concluir pedido</button><button onclick="ir('home');msg('Novo pedido cancelado.')">Cancelar</button></div>`}
 async function criar(){const v=i=>$(i).value.trim(),pago=v("st")=="pago",n=+v("parc");
 if(!v("nome")||!v("sob")||!v("desc")||!v("de")||!v("ate"))return msg("Preencha nome, sobrenome, descrição e as duas datas.");
 if(v("ate")<v("de"))return msg("A segunda data não pode ser antes da primeira.");
@@ -71,13 +71,15 @@ $("salvar").disabled=true;try{const imgs=await Promise.all([...$("imgs").files].
 const prot=String(S.seq).padStart(5,"0")+(v("nome")+v("sob")).replace(/\s/g,"");S.seq++;
 S.orders.unshift({prot,nome:v("nome")+" "+v("sob"),cpf:v("cpf"),desc:v("desc"),imgs,pago,comp,modo:parc?`Crédito em ${n}x`:v("modo"),de:v("de"),ate:v("ate"),fim:"",nota:"",mud:Date.now(),avisado:0});
 await save();filtro="todos";ir("gest");msg("Pedido salvo. Protocolo "+prot);checar()}catch(e){$("salvar").disabled=false}}
-function gest(){const l=S.orders.filter(F[filtro][1]);$("tela").innerHTML=`<h1>Gestão de pedidos</h1><div class="row">${Object.entries(F).map(([k,[n]])=>`<button class="${filtro==k?"on":""}" onclick="ir('gest','${k}')">${n}</button>`).join("")}</div>`+(l.map(card).join("")||"<p>Nenhum pedido neste filtro.</p>")}
-function card(o){const p=o.prot,th=a=>a.map(s=>`<img src="${s}" alt="Anexo" onclick="big.src=this.src;dlg.showModal()">`).join("");
+function hist(){$("tela").innerHTML=`<h1>Histórico de pedidos</h1>`+(S.orders.map(o=>card(o,true)).join("")||"<p>Nenhum pedido registrado.</p>")}
+function excluir(p,b){if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Confirmar exclusão";return}const o=achar(p);o.fim="cancelado";mudar(o,"Pedido excluído da lista. Ele continua no histórico.")}
+function gest(){const l=S.orders.filter(o=>o.fim!="cancelado"&&F[filtro][1](o));$("tela").innerHTML=`<h1>Gestão de pedidos</h1><div class="row">${Object.entries(F).map(([k,[n]])=>`<button class="${filtro==k?"on":""}" onclick="ir('gest','${k}')">${n}</button>`).join("")}</div>`+(l.map(o=>card(o)).join("")||"<p>Nenhum pedido neste filtro.</p>")}
+function card(o,h){const p=o.prot,th=a=>a.map(s=>`<img src="${s}" alt="Anexo" onclick="big.src=this.src;dlg.showModal()">`).join("");
 return`<article class="card"><h3>${esc(o.nome)}</h3><p>Protocolo <b>${esc(p)}</b>${o.cpf?"<br>CPF "+esc(o.cpf):""}<br>${esc(o.desc)}<br>${o.modo}. Entrega entre ${br(o.de)} e ${br(o.ate)}.${o.nota?"<br>Atualização: "+esc(o.nota):""}</p>
-<span class="tag">${o.pago?"Pago":"Pagamento pendente"}</span> <span class="tag ${atrasado(o)?"late":""}">${o.fim=="entregue"?"Entregue":o.fim?"Desistente":atrasado(o)?"Fora do prazo":pendEnt(o)?"Pendente entrega":"Aguardando pagamento"}</span>
+<span class="tag">${o.pago?"Pago":"Pagamento pendente"}</span> <span class="tag ${atrasado(o)?"late":""}">${o.fim=="entregue"?"Entregue":o.fim=="cancelado"?"Cancelado":o.fim?"Desistente":atrasado(o)?"Fora do prazo":pendEnt(o)?"Pendente entrega":"Aguardando pagamento"}</span>
 <div class="row thumbs">${th(o.imgs)}${o.comp?th([o.comp]):""}</div>
-${o.fim?"":`<div class="row">${o.pago?"":`<label class="file" style="margin:0">Pagamento realizado (anexar comprovante)<input type="file" accept="image/*" hidden onchange="pagar('${esc(p)}',this.files[0])"></label>`}<button class="p" onclick="entregar('${esc(p)}')">Marcar como entregue</button><button onclick="desistir('${esc(p)}',this)">Desistente</button></div>
-<div class="row"><input aria-label="Atualização do pedido" placeholder="Escreva uma atualização" style="flex:1;min-width:160px;width:auto"><button onclick="anotar('${esc(p)}',this.previousElementSibling.value)">Salvar atualização</button></div>`}</article>`}
+${o.fim||h?"":`<div class="row">${o.pago?"":`<label class="file" style="margin:0">Pagamento realizado (anexar comprovante)<input type="file" accept="image/*" hidden onchange="pagar('${esc(p)}',this.files[0])"></label>`}<button class="p" onclick="entregar('${esc(p)}')">Marcar como entregue</button><button onclick="desistir('${esc(p)}',this)">Desistente</button></div>
+<div class="row"><input aria-label="Atualização do pedido" placeholder="Escreva uma atualização" style="flex:1;min-width:160px;width:auto"><button onclick="anotar('${esc(p)}',this.previousElementSibling.value)">Salvar atualização</button></div>`}${h?"":`<div class="row"><button onclick="excluir('${esc(p)}',this)">Excluir pedido</button></div>`}</article>`}
 const achar=p=>S.orders.find(o=>esc(o.prot)==esc(p));
 async function mudar(o,t){o.mud=Date.now();await save();render();msg(t)}
 async function pagar(p,f){if(!f)return;try{const o=achar(p);o.comp=await img(f);o.pago=true;o.nota="Pagamento realizado";mudar(o,"Pagamento registrado. Pedido em pendente entrega.");checar()}catch(e){}}
