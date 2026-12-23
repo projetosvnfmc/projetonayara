@@ -1,5 +1,7 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>N&J Personalização Criativa</title>
 <meta name="claude:search" content="Sistema de pedidos de papelaria e estamparia. Permite entrar com login, cadastrar pedidos com pagamento e prazo, e acompanhar entregas. Visual branco, vinho e rosa.">
@@ -50,7 +52,7 @@ if(!logado){$("app").innerHTML=`<div id="login"><img src="${LOGO}" alt="Logo N&J
 const nav=[["home","Home"],["add","Adicionar pedido"],["gest","Gestão de pedidos"],["hist","Histórico"]].map(([p,n])=>`<button class="${page==p?"on":""}" onclick="ir('${p}')">${n}</button>`).join("");
 $("app").innerHTML=`<header><img src="${LOGO}" alt=""><b>N&amp;J Personalização Criativa</b><button onclick="logado=false;page='home';render()">Sair</button></header><main><nav class="row">${nav}</nav><div id="aviso" hidden></div><div id="tela"></div></main>`;
 ({home,add,gest,hist})[page]();mostraAvisos()}
-async function entrar(){const u=$("u").value.trim(),s=$("s").value;if(await hash(u+":"+s)!=="e0ab02c7dadfc1c3d2198d71bd17fe3e84885981803bf99e83bda09a2041ce4a")return msg("Usuário ou senha incorretos.");logado=true;render();checar()}
+async function entrar(){if(Date.now()<S.bloq)return msg("Muitas tentativas. Aguarde 1 minuto.");const u=$("u").value.trim(),s=$("s").value;if(await hash(u+":"+s)!=="e0ab02c7dadfc1c3d2198d71bd17fe3e84885981803bf99e83bda09a2041ce4a"){S.falhas=(S.falhas||0)+1;if(S.falhas>=5){S.falhas=0;S.bloq=Date.now()+6e4}await save();return msg("Usuário ou senha incorretos.")}S.falhas=0;await save();logado=true;render();checar()}
 function home(){$("tela").innerHTML=`<h1>Seus pedidos hoje</h1><div class="g stats">${["pp","pe","ent","des"].map(k=>`<button onclick="ir('gest','${k}')"><strong>${S.orders.filter(F[k][1]).length}</strong>${F[k][0]}</button>`).join("")}</div><p>${S.orders.filter(atrasado).length} pedido(s) fora do prazo.</p><div class="row"><button class="p" onclick="ir('add')">Adicionar pedido</button><button onclick="pedirNotif()">Ativar notificações do navegador</button></div>`}
 const campo=(id,n,t="text",x="")=>`<div><label for="${id}">${n}</label><input id="${id}" type="${t}" ${x}></div>`;
 function add(){$("tela").innerHTML=`<h1>Adicionar pedido</h1><div class="g">${campo("nome","Nome")}${campo("sob","Sobrenome")}${campo("cpf","CPF (se necessário)","text",'inputmode="numeric" maxlength="14"')}</div>
@@ -64,11 +66,12 @@ ${campo("imgs","Imagens (se necessário)","file",'accept="image/*" multiple')}
 <div class="row"><button class="p" id="salvar" onclick="criar()">Concluir pedido</button><button onclick="ir('home');msg('Novo pedido cancelado.')">Cancelar</button></div>`}
 async function criar(){const v=i=>$(i).value.trim(),pago=v("st")=="pago",n=+v("parc");
 if(!v("nome")||!v("sob")||!v("desc")||!v("de")||!v("ate"))return msg("Preencha nome, sobrenome, descrição e as duas datas.");
+if(v("cpf")&&!/^(\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/.test(v("cpf")))return msg("O CPF deve ter 11 números.");
 if(v("ate")<v("de"))return msg("A segunda data não pode ser antes da primeira.");
 const parc=v("modo")=="Crédito parcelado";if(parc&&!(Number.isInteger(n)&&n>=2&&n<=30))return msg("As parcelas vão de 2 a 30.");
 if(pago&&!$("comp").files[0])return msg("Anexe o comprovante de pagamento.");
 $("salvar").disabled=true;try{const imgs=await Promise.all([...$("imgs").files].map(img)),comp=pago?await img($("comp").files[0]):null;
-const prot=String(S.seq).padStart(5,"0")+(v("nome")+v("sob")).replace(/\s/g,"");S.seq++;
+const prot=String(S.seq).padStart(5,"0")+(v("nome")+v("sob")).replace(/[^\p{L}\p{N}]/gu,"");S.seq++;
 S.orders.unshift({prot,nome:v("nome")+" "+v("sob"),cpf:v("cpf"),desc:v("desc"),imgs,pago,comp,modo:parc?`Crédito em ${n}x`:v("modo"),de:v("de"),ate:v("ate"),fim:"",nota:"",mud:Date.now(),avisado:0});
 await save();filtro="todos";ir("gest");msg("Pedido salvo. Protocolo "+prot);checar()}catch(e){$("salvar").disabled=false}}
 function hist(){$("tela").innerHTML=`<h1>Histórico de pedidos</h1>`+(S.orders.map(o=>card(o,true)).join("")||"<p>Nenhum pedido registrado.</p>")}
